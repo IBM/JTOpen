@@ -45,6 +45,8 @@ import java.util.HashSet;
 import java.util.Stack;
 import java.util.Vector;
 
+import javax.xml.XMLConstants;
+
 import com.ibm.as400.access.Trace;
 
 class PcmlSAXParser extends DefaultHandler
@@ -188,10 +190,20 @@ class PcmlSAXParser extends DefaultHandler
       factory.setValidating(true); //@E0A
       factory.setNamespaceAware(false); //@E0A
 
+      // XXE hardening: never resolve external general/parameter entities.
+      factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+      factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+      factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+
       // @E1A -- Set new features for XPCML
       // set parser features
       if (docIsXPCML)
+      {
+        // XPCML is parsed directly from the caller's stream and validated with a schema, not a DTD,
+        // so a DOCTYPE is never legitimate.  (PCML can't do this: the fixed pcml.dtd header contains a DOCTYPE.)
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         setFeatures(factory);
+      }
 
       SAXParser parser;
       // Android do not support the validating parser. 
@@ -201,6 +213,15 @@ class PcmlSAXParser extends DefaultHandler
       } catch (javax.xml.parsers.ParserConfigurationException pce ) {
         factory.setValidating(false);
         parser = factory.newSAXParser(); 
+      }
+
+      if (docIsXPCML)
+      {
+        // FEATURE_SECURE_PROCESSING blocks all external schema access, which would break the
+        // xsi:noNamespaceSchemaLocation='xpcml.xsd' reference that generateXPCML() emits.
+        // Re-allow local files only; remote (http/https) schema fetches stay blocked.
+        try { parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "file"); }
+        catch (SAXException e) { Trace.log(Trace.PCML, "accessExternalSchema property not supported by this parser.", e); }
       }
       //@E0D        SAXParser parser = new SAXParser();                                         // @C2C
       //@E0D        try {                                                                       // @C2A
