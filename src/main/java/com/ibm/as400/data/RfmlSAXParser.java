@@ -35,6 +35,8 @@ import java.util.Enumeration;
 import java.util.MissingResourceException;
 import java.util.Stack;
 
+import javax.xml.XMLConstants;
+
 import com.ibm.as400.access.Trace;
 
 class RfmlSAXParser extends DefaultHandler implements EntityResolver
@@ -238,6 +240,11 @@ class RfmlSAXParser extends DefaultHandler implements EntityResolver
       SAXParserFactory factory = SAXParserFactory.newInstance(); //@E0A
       factory.setValidating(true); //@E0A
       factory.setNamespaceAware(false); //@E0A
+      // XXE hardening: the only external entity that may be resolved is the bundled rfml.dtd (see resolveEntity()).
+      // Note: disallow-doctype-decl can't be used here, because RFML produced by toXml() contains <!DOCTYPE rfml SYSTEM "rfml.dtd">.
+      factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+      factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+      factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
 //@E0D            SAXParser parser = new SAXParser();
 //@E0D             try {
 //@E0D               parser.setFeature("http://xml.org/sax/features/validation", true);
@@ -345,23 +352,8 @@ class RfmlSAXParser extends DefaultHandler implements EntityResolver
       }
     }
 
-    try
-    {
-      return super.resolveEntity(publicId, systemId);
-    }
-    catch(SAXException sax)
-    {
-      throw sax;
-    }
-    catch(Exception ioe)
-    {
-      // The IBM JDK's DefaultHandler.resolveEntity() method throws IOException;
-      // the Sun implementation does not. We swallow it here for compatibility
-      // with the IBM JDK. Since the Sun implementation doesn't declare IOException,
-      // we have to swallow a generic exception. To avoid throwing a new SAXException
-      // around an existing one, we use the previous catch block. Good grief!
-      throw new SAXException(ioe);
-    }
+    // Refuse to resolve any other external entity (prevents XXE / SSRF).
+    throw new SAXException("External entity not allowed: " + systemId);
   }
 
 
